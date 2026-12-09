@@ -19,7 +19,7 @@ TOPICS = [
 
 TOPIC_META = {
     "arduino/thermo": {"label": "Thermo & Humidity", "unit": "°C"},
-    "arduino/distance": {"label": "Ultrasonic Distance", "unit": "cm"},
+    "arduino/distance": {"label": "Ultrasonic Distance", "unit": "mm"},
     "arduino/knob": {"label": "Rotary Knob", "unit": "pos"},
     "arduino/movement": {"label": "IMU Motion (6-Axis)", "unit": "g / deg"},
     "arduino/buttons": {"label": "Push Buttons (A/B/C)", "unit": "state"},
@@ -42,15 +42,23 @@ def _format_summary(topic, data):
     if topic == "arduino/thermo" and "temperature" in data:
         hum = f" | {data['humidity']}%" if "humidity" in data else ""
         return f"{data['temperature']} °C{hum}"
-    if topic == "arduino/movement" and "x" in data:
-        return f"X:{data.get('x')} Y:{data.get('y')} Z:{data.get('z')}"
+    if topic == "arduino/distance":
+        if "distance_mm" in data:
+            return f"{data['distance_mm']} mm"
+        if "distance" in data:
+            return f"{data['distance']} cm"
+    if topic == "arduino/movement":
+        if "x" in data:
+            return f"X:{data.get('x')} Y:{data.get('y')} Z:{data.get('z')}"
+        if "pitch" in data or "roll" in data:
+            return f"Pitch:{data.get('pitch')} Roll:{data.get('roll')}"
     if topic == "arduino/knob" and "value" in data:
         state = "PRESSED" if data.get("pressed") else "Released"
         return f"{data['value']} ({state})"
     if topic == "arduino/buttons" and any(k in data for k in ("A", "B", "C")):
         active = [k for k in ("A", "B", "C") if data.get(k)]
         return "Pressed: " + ", ".join(active) if active else "None pressed"
-    for key in ("distance", "value", "temp", "motion"):
+    for key in ("distance_mm", "distance", "value", "temp", "motion"):
         if key in data:
             return str(data[key])
     return str(next(iter(data.values())))
@@ -67,6 +75,7 @@ class SensorStore:
         self.malformed_count = 0
         self.unsupported_count = 0
         self.recent_events = []
+        self.thermo_history = []
         self.sensors = {
             topic: {
                 "topic": topic,
@@ -143,20 +152,32 @@ class SensorStore:
 
         summary = _format_summary(topic, parsed)
         fields = dict(parsed) if isinstance(parsed, dict) else {"value": parsed}
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(timezone.utc)
+        now_iso = now.isoformat()
 
         with self._lock:
             entry = self.sensors[topic]
             entry["value"] = summary
             entry["fields"] = fields
-            entry["updated_at"] = now
+            entry["updated_at"] = now_iso
             entry["count"] += 1
+
+            if topic == "arduino/thermo" and isinstance(parsed, dict) and "temperature" in parsed:
+                try:
+                    temp_val = float(parsed["temperature"])
+                    self.thermo_history.append({
+                        "time": now.strftime("%H:%M:%S"),
+                        "temperature": temp_val,
+                    })
+                    self.thermo_history = self.thermo_history[-30:]
+                except (TypeError, ValueError):
+                    pass
 
             self.recent_events.insert(0, {
                 "topic": topic,
                 "value": summary,
                 "fields": fields,
-                "timestamp": now,
+                "timestamp": now_iso,
             })
             self.recent_events = self.recent_events[:15]
 
@@ -174,6 +195,7 @@ class SensorStore:
                     "unsupported_count": self.unsupported_count,
                 },
                 "sensors": {k: dict(v) for k, v in self.sensors.items()},
+                "thermo_history": list(self.thermo_history),
                 "recent_events": list(self.recent_events),
             }
 

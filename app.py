@@ -18,12 +18,15 @@ DASHBOARD_HTML = """
   <title>Real-Time IoT Monitoring Dashboard</title>
   <style>
     body { font-family: Arial, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }
-    .container { max-width: 1120px; margin: 0 auto; }
+    .container { max-width: 1140px; margin: 0 auto; }
     .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
     .badge { padding: 8px 14px; border-radius: 999px; font-weight: bold; font-size: 14px; }
     .connected { background: #14532d; color: #86efac; border: 1px solid #22c55e; }
     .disconnected { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
     .meta { color: #94a3b8; font-size: 14px; margin-bottom: 20px; }
+    .chart-box { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-bottom: 22px; }
+    .chart-title { font-size: 14px; color: #38bdf8; font-weight: bold; margin-bottom: 8px; }
+    canvas { width: 100%; height: 190px; display: block; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 28px; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 18px; }
     .topic { color: #38bdf8; font-size: 13px; font-family: monospace; }
@@ -47,6 +50,11 @@ DASHBOARD_HTML = """
       Malformed ignored: <strong id="malformed-count">{{ snapshot.status.malformed_count }}</strong> |
       Unsupported ignored: <strong id="unsupported-count">{{ snapshot.status.unsupported_count }}</strong>
       <span id="last-error"></span>
+    </div>
+
+    <div class="chart-box">
+      <div class="chart-title">Live Temperature Chart (°C) — Real-Time Stream</div>
+      <canvas id="temp-chart" width="1080" height="190"></canvas>
     </div>
 
     <div class="grid">
@@ -73,6 +81,70 @@ DASHBOARD_HTML = """
   </div>
 
   <script>
+    function drawChart(history) {
+      const canvas = document.getElementById('temp-chart');
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1;
+      for (let i = 1; i <= 4; i++) {
+        const y = (h / 5) * i;
+        ctx.beginPath();
+        ctx.moveTo(45, y);
+        ctx.lineTo(w - 15, y);
+        ctx.stroke();
+      }
+
+      if (!history || history.length === 0) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '14px Arial';
+        ctx.fillText('Waiting for arduino/thermo temperature readings...', 60, h / 2);
+        return;
+      }
+
+      const temps = history.map(p => p.temperature);
+      let minT = Math.min(...temps) - 0.5;
+      let maxT = Math.max(...temps) + 0.5;
+      if (maxT - minT < 1) { minT -= 0.5; maxT += 0.5; }
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px monospace';
+      ctx.fillText(maxT.toFixed(1) + '°', 4, 24);
+      ctx.fillText(minT.toFixed(1) + '°', 4, h - 18);
+
+      const left = 52, right = w - 20, top = 18, bottom = h - 24;
+      const stepX = history.length > 1 ? (right - left) / (history.length - 1) : 0;
+
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      history.forEach((pt, idx) => {
+        const x = left + idx * stepX;
+        const norm = (pt.temperature - minT) / (maxT - minT);
+        const y = bottom - norm * (bottom - top);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      history.forEach((pt, idx) => {
+        const x = left + idx * stepX;
+        const norm = (pt.temperature - minT) / (maxT - minT);
+        const y = bottom - norm * (bottom - top);
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        if (idx % Math.ceil(history.length / 8) === 0 || idx === history.length - 1) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '11px monospace';
+          ctx.fillText(pt.time, x - 24, h - 5);
+        }
+      });
+    }
+
     async function refreshDashboard() {
       try {
         const res = await fetch('/api/sensors');
@@ -92,6 +164,8 @@ DASHBOARD_HTML = """
         document.getElementById('malformed-count').textContent = data.status.malformed_count;
         document.getElementById('unsupported-count').textContent = data.status.unsupported_count;
         document.getElementById('last-error').textContent = data.status.last_error ? ` | ${data.status.last_error}` : '';
+
+        drawChart(data.thermo_history);
 
         for (const [topic, s] of Object.entries(data.sensors)) {
           const slug = topic.replace('/', '-');

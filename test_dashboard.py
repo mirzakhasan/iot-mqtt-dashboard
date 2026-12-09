@@ -9,27 +9,28 @@ from sensor_store import SensorStore, TOPICS
 
 def test_real_arduino_five_topics_payloads():
     s = SensorStore()
-    assert s.process_message("arduino/thermo", b'{"temperature":22.66,"humidity":39.87}')
-    assert s.process_message("arduino/distance", b'{"distance":15.4}')
-    assert s.process_message("arduino/knob", b'{"value":512,"pressed":true}')
-    assert s.process_message("arduino/movement", b'{"x":0.008,"y":0.004,"z":1.008,"roll":0.43,"pitch":0.43,"yaw":0.00}')
+    assert s.process_message("arduino/thermo", b'{"temperature":23.59,"humidity":38.98}')
+    assert s.process_message("arduino/distance", b'{"distance_mm":429}')
+    assert s.process_message("arduino/knob", b'{"value":-6,"pressed":false}')
+    assert s.process_message("arduino/movement", b'{"x":0.008,"y":0.004,"z":1.008,"roll":0.37,"pitch":0.55,"yaw":0.00}')
     assert s.process_message("arduino/buttons", b'{"A":true,"B":false,"C":true}')
 
-    snap = s.get_snapshot()["sensors"]
-    assert "22.66" in snap["arduino/thermo"]["value"]
-    assert snap["arduino/thermo"]["fields"]["humidity"] == 39.87
-    assert snap["arduino/distance"]["value"] == "15.4"
-    assert "512" in snap["arduino/knob"]["value"]
-    assert snap["arduino/movement"]["fields"]["yaw"] == 0.0
-    assert "A, C" in snap["arduino/buttons"]["value"]
+    snap = s.get_snapshot()
+    sensors = snap["sensors"]
+    assert "23.59" in sensors["arduino/thermo"]["value"]
+    assert len(snap["thermo_history"]) == 1
+    assert sensors["arduino/distance"]["value"] == "429 mm"
+    assert "-6" in sensors["arduino/knob"]["value"]
+    assert sensors["arduino/movement"]["fields"]["pitch"] == 0.55
+    assert "A, C" in sensors["arduino/buttons"]["value"]
 
 
 def test_scalar_payload_processing():
     s = SensorStore()
-    assert s.process_message("arduino/distance", b"24.5")
+    assert s.process_message("arduino/distance", b"245")
     assert s.process_message("arduino/knob", b"100")
     snap = s.get_snapshot()["sensors"]
-    assert snap["arduino/distance"]["value"] == "24.5"
+    assert snap["arduino/distance"]["value"] == "245"
     assert snap["arduino/knob"]["value"] == "100"
 
 
