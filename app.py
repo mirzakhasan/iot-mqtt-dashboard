@@ -177,7 +177,7 @@ DASHBOARD_HTML = """
         const tbody = document.getElementById('events-body');
         if (data.recent_events.length > 0) {
           tbody.innerHTML = data.recent_events.map(ev =>
-            `<tr><td>${ev.timestamp}</td><td>${ev.topic}</td><td>${ev.value}</td><td>${JSON.stringify(ev.fields)}</td></tr>`
+            `<tr><td>${ev.timestamp}</td><th>${ev.topic}</th><td>${ev.value}</td><td>${JSON.stringify(ev.fields)}</td></tr>`
           ).join('');
         }
       } catch (e) {
